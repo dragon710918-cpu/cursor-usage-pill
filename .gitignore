@@ -1,0 +1,5 @@
+usage-pill.lock
+usage-pill.log
+window-position.json
+__pycache__/
+*.pyc
