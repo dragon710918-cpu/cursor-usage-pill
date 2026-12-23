@@ -138,12 +138,6 @@ def start_ui():
         sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
         x = max(0, min(x, sw - max(w, 40))); y = max(0, min(y, sh - max(h, 24)))
         root.geometry(f'{w}x{h}+{x}+{y}')
-    def keep_front():
-        try:
-            root.attributes('-topmost', True); root.lift()
-        except tk.TclError:
-            return
-        root.after(3000, keep_front)
     def paint(ok=True):
         def work():
             try:
@@ -151,11 +145,12 @@ def start_ui():
             except Exception:
                 result = 'Usage unavailable, retry later'
             def apply():
-                text_var.set(result); wrap.configure(bg='#2dd4bf'); apply_size_keep_place()
+                if text_var.get() != result:
+                    text_var.set(result); apply_size_keep_place()
             root.after(0, apply)
         threading.Thread(target=work, daemon=True).start()
         if ok:
-            root.after(60000, paint)
+            root.after(300000, paint)
     def start_move(event):
         root._dx, root._dy = event.x, event.y
     def do_move(event):
@@ -172,11 +167,10 @@ def start_ui():
     close_btn.bind('<Button-1>', close); root.protocol('WM_DELETE_WINDOW', close)
     if saved:
         root.geometry(f'+{saved["x"]}+{saved["y"]}')
-    paint(); keep_front(); root.mainloop()
+    paint(); root.mainloop()
 if __name__ == '__main__':
     log_path = Path(__file__).with_name('usage-pill.log')
     try:
         start_ui()
     except Exception as exc:
-        log_path.write_text(f'{exc}
-', encoding='utf-8')
+        log_path.write_text(f'{exc}' + chr(10), encoding='utf-8')
