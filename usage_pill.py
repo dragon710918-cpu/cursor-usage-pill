@@ -61,7 +61,7 @@ def parse_message_percent(text):
     if not text:
         return None
     import re
-    m = re.search(r'(d+(?:.d+)?)\s*%', text)
+    m = re.search(r'(\d+(?:\.\d+)?)\s*%', text)
     return float(m.group(1)) if m else None
 def summarize(summary: dict):
     iu = summary.get('individualUsage') if isinstance(summary, dict) else None
@@ -89,6 +89,28 @@ def load_usage():
                 if isinstance(cap, (int, float)) and cap > 0:
                     nums.append(val.get('numRequests') / cap * 100)
         return (round(max(nums)) if nums else 0), zh_reset(start)
+def muse_usage_file() -> Path:
+    return Path(__file__).with_name('muse-usage.json')
+def load_muse_usage():
+    """Read Muse usage from muse-usage.json beside this program.
+
+    Muse has no API for external programs, so Muse itself writes this
+    small file periodically. Returns (used_pct, reset_text, stale) or None.
+    """
+    try:
+        data = json.loads(muse_usage_file().read_text(encoding='utf-8-sig'))
+        pct = round(float(data['weekly_used_percent']))
+        reset = zh_reset(data.get('weekly_reset_at'))
+        stale = False
+        updated = data.get('updated_at')
+        if updated:
+            when = datetime.fromisoformat(str(updated).replace('Z', '+00:00'))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            stale = (datetime.now(timezone.utc) - when).total_seconds() > 3600
+        return pct, reset, stale
+    except Exception:
+        return None
 def cursor_icon_png() -> Path:
     return Path(__file__).with_name('cursor-icon.png')
 def position_file() -> Path:
@@ -124,9 +146,15 @@ def start_ui():
     inner.pack(fill='both', expand=True, padx=6, pady=2)
     text_var = tk.StringVar(value='Loading...')
     label = tk.Label(inner, textvariable=text_var, fg='#e5e7eb', bg='#111827', font=('Segoe UI', 10), anchor='w')
-    label.pack(side='left')
+    label.grid(row=0, column=0, sticky='w')
     close_btn = tk.Label(inner, text='x', fg='#94a3b8', bg='#111827', font=('Segoe UI', 9), cursor='hand2')
-    close_btn.pack(side='right', padx=(6, 0))
+    close_btn.grid(row=0, column=1, sticky='e', padx=(6, 0))
+    # Muse (M) row: weekly used % + reset, read from muse-usage.json
+    muse_var = tk.StringVar(value='M Loading...')
+    muse_label = tk.Label(inner, textvariable=muse_var, fg='#e5e7eb', bg='#111827', font=('Segoe UI', 10), anchor='w')
+    muse_label.grid(row=1, column=0, sticky='w')
+    refresh_btn = tk.Label(inner, text='\u21bb', fg='#e5e7eb', bg='#111827', font=('Segoe UI Symbol', 11), cursor='hand2')
+    refresh_btn.grid(row=1, column=1, sticky='e', padx=(6, 0))
     def apply_size_keep_place():
         root.update_idletasks()
         w, h = wrap.winfo_reqwidth(), wrap.winfo_reqheight()
@@ -138,7 +166,17 @@ def start_ui():
         sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
         x = max(0, min(x, sw - max(w, 40))); y = max(0, min(y, sh - max(h, 24)))
         root.geometry(f'{w}x{h}+{x}+{y}')
+    def muse_poll():
+        res = load_muse_usage()
+        if res is None:
+            result = 'M \u2014'
+        else:
+            pct, reset, stale = res
+            result = f'M {pct}%  {reset}' + (' (stale)' if stale else '')
+        if muse_var.get() != result:
+            muse_var.set(result); apply_size_keep_place()
     def paint(ok=True):
+        muse_poll()
         def work():
             try:
                 pct, reset = load_usage(); result = f'{pct}%  {reset}'
@@ -162,7 +200,17 @@ def start_ui():
         try: lock_file.close()
         except Exception: pass
         root.destroy()
-    for widget in (inner, label, wrap):
+    def refresh_clicked(_event=None):
+        muse_poll()
+        try:
+            refresh_btn.configure(fg='#2dd4bf')
+            root.after(700, lambda: refresh_btn.configure(fg='#e5e7eb'))
+        except Exception:
+            pass
+        paint(False)
+        return 'break'
+    refresh_btn.bind('<Button-1>', refresh_clicked)
+    for widget in (inner, label, muse_label, wrap):
         widget.bind('<Button-1>', start_move); widget.bind('<B1-Motion>', do_move); widget.bind('<ButtonRelease-1>', end_move)
     close_btn.bind('<Button-1>', close); root.protocol('WM_DELETE_WINDOW', close)
     if saved:
